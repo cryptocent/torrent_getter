@@ -465,3 +465,37 @@ def test_async_send_preserves_non_javascript_redirect_fallback(tmp_path, monkeyp
     )
     assert response.status_code == 302
     assert response.headers["Location"] == "/items?sort=title_asc"
+
+
+def test_wildcard_accepts_public_redirect(monkeypatch):
+    allow_public_dns(monkeypatch)
+    fake = Mock()
+    fake.get.side_effect = [
+        DownloadResponse(status_code=302, location="https://other.example/file"),
+        DownloadResponse(),
+    ]
+    assert fetch_torrent_file("https://files.example.com/movie.torrent", {"*"}, fake) == VALID_TORRENT
+    assert fake.get.call_count == 2
+
+
+@pytest.mark.parametrize("address", ["127.0.0.1", "192.168.1.23", "169.254.169.254", "::1"])
+def test_wildcard_still_rejects_nonpublic_dns(monkeypatch, address):
+    monkeypatch.setattr(qbit_client.socket, "getaddrinfo",
+                        lambda *args, **kwargs: [(2, 1, 6, "", (address, 443))])
+    fake = Mock()
+    with pytest.raises(QBitSubmissionError, match="non-public"):
+        fetch_torrent_file("https://files.example.com/movie.torrent", {"*"}, fake)
+    fake.get.assert_not_called()
+
+
+def test_wildcard_still_requires_https(monkeypatch):
+    allow_public_dns(monkeypatch)
+    fake = Mock()
+    with pytest.raises(QBitSubmissionError, match="HTTPS"):
+        fetch_torrent_file("http://files.example.com/movie.torrent", {"*"}, fake)
+    fake.get.assert_not_called()
+
+
+def test_empty_allowlist_still_denies_fetch():
+    with pytest.raises(QBitSubmissionError, match="No approved"):
+        fetch_torrent_file("https://files.example.com/movie.torrent", set())

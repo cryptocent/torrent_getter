@@ -73,7 +73,7 @@ HTTPS torrent source **hostnames**, without paths or schemes. Fetches reject
 unlisted domains and redirects to unlisted domains, require public DNS
 addresses, cap downloaded torrent metadata at 10 MB, and allow up to three
 redirects. These safeguards reduce risks from fetching URL content controlled
-by external websites. They are not a substitute for restricting app access
+by external websites. Set `QBIT_TORRENT_ALLOWED_HOSTS=*` explicitly to permit any public HTTPS hostname (including redirects); all other checks remain in place. An empty list still denies all HTTP(S) torrent fetches. Wildcard mode broadens the network exposure, so use it only on a trusted deployment with outbound network controls. They are not a substitute for restricting app access
 to trusted users and networks.
 
 If `QBIT_URL`, `QBIT_PASSWORD`, or a non-default `APP_SECRET_KEY` is absent,

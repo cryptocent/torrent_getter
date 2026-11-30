@@ -2,7 +2,7 @@
 
 HTTP torrent links are fetched by Torrent Getter first, then uploaded as files
 rather than asking qBittorrent to fetch URLs with potentially incorrect MIME types.
-Only explicitly permitted public HTTPS origins may be fetched.
+Only permitted public HTTPS origins may be fetched; an explicit wildcard permits any public HTTPS origin.
 """
 
 from __future__ import annotations
@@ -34,9 +34,9 @@ def _check_download_url(url: str, allowed_hosts: set[str]) -> None:
         raise QBitSubmissionError("Torrent link contains unsupported credentials or port.")
 
     host = parsed.hostname.rstrip(".").lower()
-    if host not in allowed_hosts:
+    if "*" not in allowed_hosts and host not in allowed_hosts:
         raise QBitSubmissionError(
-            "Torrent source is not permitted. Add its hostname to QBIT_TORRENT_ALLOWED_HOSTS."
+            f"Torrent source {host} is not permitted. Add its hostname to QBIT_TORRENT_ALLOWED_HOSTS."
         )
 
     try:
