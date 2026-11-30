@@ -275,3 +275,7 @@ some playback resolvers redirect Jellyfin or the viewer to an external CDN.
 Those downstream client-side requests may bypass the FastChannels VPN and
 still be geo-blocked. Test actual playback from the viewing device; do not
 assume a US IP on the FastChannels container guarantees a playable channel.
+
+## Torrent Getter manual qBittorrent submission
+
+Set `APP_SECRET_KEY`, `QBIT_PASSWORD` and `QBIT_TORRENT_ALLOWED_HOSTS` in the private full-stack `.env`. Use `QBIT_TORRENT_ALLOWED_HOSTS=*` to opt in to any public HTTPS source, including redirects. The default empty list denies HTTP(S) torrent fetches. Existing public DNS preflight, HTTPS, size and redirect checks remain; DNS preflight is not DNS pinning, so keep outbound network restrictions and trusted LAN access. Rebuild only Torrent Getter with `docker compose up -d --build --no-deps torrent_getter`. Preserve local configuration and backups before updating a dirty checkout.
