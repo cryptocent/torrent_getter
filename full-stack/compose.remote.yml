@@ -15,13 +15,8 @@ services:
     environment:
       TZ: "${TZ:-Australia/Melbourne}"
       JELLYFIN_PUBLIC_DOMAIN: "${JELLYFIN_PUBLIC_DOMAIN:?Set JELLYFIN_PUBLIC_DOMAIN in .env.remote}"
-    entrypoint: ["/bin/sh", "-ec"]
-    command:
-      - |
-        CLOUDFLARE_API_TOKEN="$(cat /run/secrets/jellyfin_cloudflare_token)"
-        test -n "$CLOUDFLARE_API_TOKEN"
-        export CLOUDFLARE_API_TOKEN
-        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    entrypoint: ["/bin/sh", "/etc/caddy/start-dns.sh"]
+    command: []
     secrets:
       - jellyfin_cloudflare_token
     ports:
