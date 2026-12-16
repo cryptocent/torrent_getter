@@ -1,0 +1,9 @@
+[Unit]
+Description=Reload Jellyfin Fail2Ban jail after daily log rotation
+
+[Timer]
+OnCalendar=*-*-* 00:45:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
