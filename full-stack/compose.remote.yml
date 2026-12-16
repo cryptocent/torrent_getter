@@ -8,19 +8,23 @@ services:
         ipv4_address: "${JELLYFIN_EDGE_SERVER_IP:-172.30.97.3}"
 
   jellyfin-proxy:
-    image: caddy:2-alpine
+    image: media-full-stack-caddy-dns:local
+    build:
+      context: ./remote-security/caddy
     restart: unless-stopped
     environment:
       TZ: "${TZ:-Australia/Melbourne}"
+      JELLYFIN_PUBLIC_DOMAIN: "${JELLYFIN_PUBLIC_DOMAIN:?Set JELLYFIN_PUBLIC_DOMAIN in .env.remote}"
+    entrypoint: ["/bin/sh", "-ec"]
     command:
-      - caddy
-      - reverse-proxy
-      - --from
-      - "${JELLYFIN_PUBLIC_DOMAIN:?Set JELLYFIN_PUBLIC_DOMAIN in .env}"
-      - --to
-      - jellyfin:8096
+      - |
+        CLOUDFLARE_API_TOKEN="$(cat /run/secrets/jellyfin_cloudflare_token)"
+        test -n "$CLOUDFLARE_API_TOKEN"
+        export CLOUDFLARE_API_TOKEN
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    secrets:
+      - jellyfin_cloudflare_token
     ports:
-      - "${JELLYFIN_PROXY_BIND_IP:?Set JELLYFIN_PROXY_BIND_IP to the server LAN IPv4}:80:80/tcp"
       - "${JELLYFIN_PROXY_BIND_IP:?Set JELLYFIN_PROXY_BIND_IP to the server LAN IPv4}:443:443/tcp"
     volumes:
       - jellyfin_caddy_data:/data
@@ -43,3 +47,7 @@ networks:
 volumes:
   jellyfin_caddy_data:
   jellyfin_caddy_config:
+
+secrets:
+  jellyfin_cloudflare_token:
+    file: "${JELLYFIN_DNS_TOKEN_FILE:?Set JELLYFIN_DNS_TOKEN_FILE to an absolute path outside the repository}"
