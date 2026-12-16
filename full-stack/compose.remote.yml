@@ -1,0 +1,44 @@
+# Opt-in public Jellyfin gateway. Combine with the existing deployment files.
+# Do not forward router ports until Jellyfin permissions and Fail2Ban are configured.
+services:
+  jellyfin:
+    networks:
+      media: {}
+      jellyfin_edge: {}
+
+  jellyfin-proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      TZ: "${TZ:-Australia/Melbourne}"
+    command:
+      - caddy
+      - reverse-proxy
+      - --from
+      - "${JELLYFIN_PUBLIC_DOMAIN:?Set JELLYFIN_PUBLIC_DOMAIN in .env}"
+      - --to
+      - jellyfin:8096
+    ports:
+      - "${JELLYFIN_PROXY_BIND_IP:?Set JELLYFIN_PROXY_BIND_IP to the server LAN IPv4}:80:80/tcp"
+      - "${JELLYFIN_PROXY_BIND_IP:?Set JELLYFIN_PROXY_BIND_IP to the server LAN IPv4}:443:443/tcp"
+    volumes:
+      - jellyfin_caddy_data:/data
+      - jellyfin_caddy_config:/config
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      jellyfin_edge:
+        ipv4_address: "${JELLYFIN_PROXY_IP:-172.30.97.2}"
+    depends_on:
+      - jellyfin
+
+networks:
+  jellyfin_edge:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: "${JELLYFIN_EDGE_SUBNET:-172.30.97.0/29}"
+
+volumes:
+  jellyfin_caddy_data:
+  jellyfin_caddy_config:
