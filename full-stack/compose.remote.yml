@@ -4,7 +4,8 @@ services:
   jellyfin:
     networks:
       media: {}
-      jellyfin_edge: {}
+      jellyfin_edge:
+        ipv4_address: "${JELLYFIN_EDGE_SERVER_IP:-172.30.97.3}"
 
   jellyfin-proxy:
     image: caddy:2-alpine
