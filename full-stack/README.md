@@ -1,6 +1,6 @@
 # Full media stack: two on-demand Windows shares
 
-The complete Docker Compose stack includes Jellyfin, Jellyseerr, Radarr, Sonarr,
+The complete Docker Compose stack includes Jellyfin, Seerr, Radarr, Sonarr,
 Prowlarr, Torrent Getter, iQbit, qBittorrent, Bazarr, Uptime Kuma and
 FastChannels. This is separate from Torrent Getter’s original Compose setup.
 
@@ -13,20 +13,68 @@ The films and TV are stored on the MINI-PC, not the Linux Docker host:
 
 ## Install on your Jellyfin server
 
-Run as the `jelly` Linux account, not root:
+Run as your regular Linux server account (not root). On Debian/Ubuntu:
 
 ```bash
-cd /opt/apps/torrent_getter
-sudo chown -R jelly:jelly /opt/apps/torrent_getter
-git switch full-stack-setup
-git pull --ff-only origin full-stack-setup
-
-# Set up the two SMB shares. Prompts for Windows SMB login.
+git clone https://github.com/cryptocent/torrent_getter.git
+cd torrent_getter
+bash full-stack/setup.sh --init
+nano full-stack/.env
+# Set HOST_BIND_IP to this server's LAN IP, and review CONFIG_ROOT and
+# INCOMPLETE_ROOT (e.g. /srv/media-ssd/downloads/incomplete on the SSD).
+# SMB storage must be set up first:
 bash full-stack/setup-network-shares.sh
-
-# Now deploy the complete stack.
 bash full-stack/setup.sh --install-docker
 ```
+
+This installs the 11 core services, with Seerr replacing Jellyseerr. The legacy
+service name `jellyseerr` and volume path are preserved so existing settings
+migrate rather than being reset. To add EZTV Getter (port 5011), the owner's
+private GitHub repository must be accessible to the server:
+
+```bash
+bash full-stack/setup.sh --init --with-eztv
+bash full-stack/compose.sh up -d --build eztv_getter
+```
+
+The optional private app is checked out next to this repository; its code and
+credentials are never copied into this public repository. If it already exists,
+the installer preserves it. Update its checked-out main branch with
+`git -C ../eztv-torrent-getter pull --ff-only origin main` before rebuilding an
+older installation (the current Dockerfile includes the enrichment worker).
+The unified Compose wrapper automatically includes the EZTV overlay whenever
+the private sibling has a .env, includes a local override if present, and
+includes the secure Jellyfin overlay when .env.remote exists.
+
+**First-run credentials are required:** change the qBittorrent temporary admin
+password in its WebUI, create the `MOVIES` and `TV SHOWS` categories with safe
+destination paths on the SMB share, then set the same password in the private
+`full-stack/.env` and (if enabled) `../eztv-torrent-getter/.env`. The installer
+generates application secrets for new installs. Do not share those files or
+expose the unauthenticated Torrent Getter dashboards to the public Internet.
+The API secret protects forms, not the dashboards themselves.
+
+```bash
+bash full-stack/compose.sh logs qbittorrent
+# Edit the .env files, then recreate the relevant app containers:
+bash full-stack/compose.sh up -d --no-deps torrent_getter
+# If EZTV was enabled:
+bash full-stack/compose.sh up -d --no-deps eztv_getter
+bash full-stack/verify.sh
+```
+
+The verification checks dashboards, internal HTTP connectivity, authenticated
+qBittorrent API access and exact category names without submitting a download.
+For HTTP torrent-file fetching, explicitly configure your authorised HTTPS
+source hostnames in QBIT_TORRENT_ALLOWED_HOSTS; empty denies fetching. Magnet
+submission and RSS remain available when appropriately configured. For an exact
+restore, also restore the local config snapshots, named volumes (notably
+`media-full-stack_eztv_data` and Caddy data/config), private env files and SMB
+credentials. A fresh clone cannot restore prior users, databases or API keys.
+
+For optional public Jellyfin HTTPS (external TCP 6969 to LAN TCP 443),
+see [REMOTE-ACCESS.md](REMOTE-ACCESS.md). Never forward any other application
+management port. A fresh server uses localhost bindings by default.
 
 The SMB password is requested privately and stored only in
 `/etc/samba/credentials-media-stack` (root-only, mode 0600), not Git or
@@ -71,7 +119,7 @@ paths to the TV library. Jellyfin's mount is read-only. In Radarr/Sonarr,
 choose which of the two roots each title belongs to.
 
 **qBittorrent requires a first-run change:** configure its *Default Save
-Path* and its temporary download directory under `/network/5tb/temp`
+Path* as `/network/5tb/temp` and its temporary download directory as `/local-incomplete`
 before adding downloads. The container's default `/downloads` points
 to the non-writable network **parent** deliberately, preventing an
 unconfigured qBittorrent from writing downloads to the Docker host disk.
@@ -98,7 +146,7 @@ the Windows computer. If you want separate download directories under
 4. Torrent Getter: create a permitted crawl. Add RSS indexer
    `http://torrent_getter:5000/rss/movies.xml` to Radarr.
 5. Bazarr: connect to `http://radarr:7878` and `http://sonarr:8989`.
-6. Jellyseerr: link to `http://jellyfin:8096`, Radarr and Sonarr.
+6. Seerr: link to `http://jellyfin:8096`, Radarr and Sonarr.
 7. iQbit: accessible on port 8081; proxies to `qbittorrent:8080`.
 8. FastChannels: use port 5523 under `/admin/` to configure feeds
    and copy the resulting M3U/XMLTV URLs into Jellyfin Live TV.
@@ -109,7 +157,7 @@ the Windows computer. If you want separate download directories under
 
 | App | Port | App | Port |
 | --- | ---: | --- | ---: |
-| Jellyfin | 8096 | Jellyseerr | 5055 |
+| Jellyfin | 8096 | Seerr | 5055 |
 | Radarr | 7878 | Sonarr | 8989 |
 | Prowlarr | 9696 | Torrent Getter | 5010 |
 | iQbit | 8081 | qBittorrent | 8080 |
@@ -136,11 +184,11 @@ ls -la "/mnt/media-shares/5tb/TV SHOWS"
 
 # Compose validation and container status:
 bash full-stack/setup.sh --check
-docker compose --env-file full-stack/.env -f full-stack/compose.yml ps
-docker compose --env-file full-stack/.env -f full-stack/compose.yml logs qbittorrent
+bash full-stack/compose.sh ps
+bash full-stack/compose.sh logs qbittorrent
 
 # Recreate after updating mounts, without deleting local app settings:
-docker compose --env-file full-stack/.env -f full-stack/compose.yml up -d --force-recreate --build
+bash full-stack/compose.sh up -d --force-recreate --build
 ```
 
 The remote shares are **optional during startup**, not guaranteed to
@@ -162,7 +210,7 @@ has been grown), run as the normal Linux user:
 
 ```bash
 cd /opt/apps/torrent_getter
-git pull --ff-only origin full-stack-setup
+git pull --ff-only origin main
 df -h /
 free -h
 bash full-stack/setup-swap.sh 8
@@ -193,8 +241,8 @@ To turn off the warning on this host, set `GEO_CHECK_ENABLED=0` in
 
 ```bash
 cd /opt/apps/torrent_getter/full-stack
-sudo docker compose --env-file .env -f compose.yml up -d --no-deps --force-recreate fastchannels
-sudo docker compose --env-file .env -f compose.yml exec fastchannels printenv GEO_CHECK_ENABLED
+bash compose.sh up -d --no-deps --force-recreate fastchannels
+bash compose.sh exec fastchannels printenv GEO_CHECK_ENABLED
 ```
 
 Use the public LAN base URL `http://192.168.1.23:5523` in FastChannels
@@ -219,7 +267,7 @@ Run from the Linux host after the stack has started:
 
 ```bash
 cd /opt/apps/torrent_getter
-git pull --ff-only origin full-stack-setup
+git pull --ff-only origin main
 
 # Preview source changes, does not write anything:
 python3 full-stack/configure-fastchannels-au.py
@@ -275,3 +323,35 @@ some playback resolvers redirect Jellyfin or the viewer to an external CDN.
 Those downstream client-side requests may bypass the FastChannels VPN and
 still be geo-blocked. Test actual playback from the viewing device; do not
 assume a US IP on the FastChannels container guarantees a playable channel.
+
+## Torrent Getter manual qBittorrent submission
+
+Set `APP_SECRET_KEY`, `QBIT_PASSWORD` and `QBIT_TORRENT_ALLOWED_HOSTS` in the private full-stack `.env`. Use `QBIT_TORRENT_ALLOWED_HOSTS=*` to opt in to any public HTTPS source, including redirects. The default empty list denies HTTP(S) torrent fetches. Existing public DNS preflight, HTTPS, size and redirect checks remain; DNS preflight is not DNS pinning, so keep outbound network restrictions and trusted LAN access. Rebuild only Torrent Getter with `bash full-stack/compose.sh up -d --build --no-deps torrent_getter`. Preserve local configuration and backups before updating a dirty checkout.
+
+
+## Restore or upgrade an existing December deployment
+
+Back up the checkout, local configuration, private env files, Docker named
+volumes and source trees before switching from any old branch to main. Do not
+reset a dirty working tree. Preserve your local compose.override.yaml and
+review it against the new base (remove a stale Jellyseerr image override or
+duplicate settings only after backup). Set INCOMPLETE_ROOT explicitly if your
+SSD is at a different location. The default for a new machine is
+`./config/incomplete`; the installer detects the previous SSD path when an
+old .env lacks the setting. Existing non-empty Seerr data is not recursively
+chowned automatically. For a legacy Jellyseerr migration, back up the
+configuration, stop only that service and ensure the config is writable by
+UID:GID 1000:1000 before starting Seerr.
+
+All upstream images default to the stable release channels used in December.
+To reproduce the exact installed builds, set the image variables in .env to
+verified tags or registry digests from the original host. Retrieve image
+references with `bash full-stack/compose.sh images` and inspect each running
+image's RepoDigests locally; do not guess versions. Pulling floating
+`:latest` tags later can install newer releases. Keep backups and review
+release notes before upgrading. The Caddy image is built locally with the
+Cloudflare DNS plugin.
+
+Always use `bash full-stack/compose.sh` for updates and status so local,
+EZTV and remote overlays remain consistent. No router changes, private key
+creation or Fail2Ban configuration happen automatically.

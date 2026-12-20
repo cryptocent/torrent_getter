@@ -2,7 +2,7 @@ name: media-full-stack
 
 services:
   jellyfin:
-    image: jellyfin/jellyfin:latest
+    image: "${JELLYFIN_IMAGE:-jellyfin/jellyfin:latest}"
     user: "${PUID:-1000}:${PGID:-1000}"
     environment:
       TZ: "${TZ:-Australia/Melbourne}"
@@ -21,8 +21,10 @@ services:
     restart: unless-stopped
     networks: [media]
 
+  # Keep the legacy service and directory names to preserve migrated Seerr data.
   jellyseerr:
-    image: fallenbagel/jellyseerr:latest
+    init: true
+    image: "${SEERR_IMAGE:-ghcr.io/seerr-team/seerr:latest}"
     environment:
       TZ: "${TZ:-Australia/Melbourne}"
       LOG_LEVEL: info
@@ -34,7 +36,7 @@ services:
     networks: [media]
 
   radarr:
-    image: lscr.io/linuxserver/radarr:latest
+    image: "${RADARR_IMAGE:-lscr.io/linuxserver/radarr:latest}"
     environment: &linuxserver-env
       PUID: "${PUID:-1000}"
       PGID: "${PGID:-1000}"
@@ -53,7 +55,7 @@ services:
     networks: [media]
 
   sonarr:
-    image: lscr.io/linuxserver/sonarr:latest
+    image: "${SONARR_IMAGE:-lscr.io/linuxserver/sonarr:latest}"
     environment: *linuxserver-env
     ports:
       - "${HOST_BIND_IP:-127.0.0.1}:8989:8989"
@@ -69,7 +71,7 @@ services:
     networks: [media]
 
   prowlarr:
-    image: lscr.io/linuxserver/prowlarr:latest
+    image: "${PROWLARR_IMAGE:-lscr.io/linuxserver/prowlarr:latest}"
     environment: *linuxserver-env
     ports:
       - "${HOST_BIND_IP:-127.0.0.1}:9696:9696"
@@ -103,7 +105,7 @@ services:
     networks: [media]
 
   iqbit:
-    image: imthai/iqbit:latest
+    image: "${IQBIT_IMAGE:-imthai/iqbit:latest}"
     environment:
       QBIT_HOST: http://qbittorrent:8080
       STANDALONE_SERVER_PORT: "8081"
@@ -115,7 +117,7 @@ services:
     networks: [media]
 
   qbittorrent:
-    image: lscr.io/linuxserver/qbittorrent:latest
+    image: "${QBITTORRENT_IMAGE:-lscr.io/linuxserver/qbittorrent:latest}"
     environment:
       <<: *linuxserver-env
       WEBUI_PORT: "8080"
@@ -125,37 +127,30 @@ services:
       - "${TORRENT_BIND_IP:-0.0.0.0}:${TORRENT_PORT:-6881}:${TORRENT_PORT:-6881}/tcp"
       - "${TORRENT_BIND_IP:-0.0.0.0}:${TORRENT_PORT:-6881}:${TORRENT_PORT:-6881}/udp"
     volumes:
-      # qBittorrent configuration on the 256 GB SSD
       - "${CONFIG_ROOT:-./config}/qbittorrent:/config"
-
-      # Incomplete downloads on the 256 GB SSD
       - type: bind
-        source: /srv/media-ssd/downloads/incomplete
+        source: ${INCOMPLETE_ROOT:-./config/incomplete}
         target: /local-incomplete
         bind:
           create_host_path: false
-
-      # Windows network shares for completed downloads
       - type: bind
         source: ${NETWORK_ROOT:-/mnt/media-shares}
         target: /network
         bind:
           propagation: rslave
           create_host_path: false
-
-      # Preserve the existing default downloads safety mapping
+      # Make the image's default /downloads unwritable when shares are absent.
       - type: bind
         source: ${NETWORK_ROOT:-/mnt/media-shares}
         target: /downloads
         bind:
           propagation: rslave
           create_host_path: false
-
     restart: unless-stopped
     networks: [media]
 
   bazarr:
-    image: lscr.io/linuxserver/bazarr:latest
+    image: "${BAZARR_IMAGE:-lscr.io/linuxserver/bazarr:latest}"
     environment: *linuxserver-env
     ports:
       - "${HOST_BIND_IP:-127.0.0.1}:6767:6767"
@@ -171,7 +166,7 @@ services:
     networks: [media]
 
   uptime-kuma:
-    image: louislam/uptime-kuma:2
+    image: "${UPTIME_KUMA_IMAGE:-louislam/uptime-kuma:2}"
     ports:
       - "${HOST_BIND_IP:-127.0.0.1}:3001:3001"
     volumes:
@@ -180,7 +175,7 @@ services:
     networks: [media]
 
   fastchannels:
-    image: ghcr.io/kineticman/fastchannels:latest
+    image: "${FASTCHANNELS_IMAGE:-ghcr.io/kineticman/fastchannels:latest}"
     environment:
       GEO_CHECK_ENABLED: "${GEO_CHECK_ENABLED:-1}"
     ports:

@@ -1,0 +1,26 @@
+# Optional authorised private sister application; clone it next to this repo.
+# Keep the existing named volume so a migrated instance retains its data.
+services:
+  eztv_getter:
+    build:
+      context: ../../eztv-torrent-getter
+      dockerfile: Dockerfile
+    env_file:
+      - ../../eztv-torrent-getter/.env
+    environment:
+      TZ: "${TZ:-Australia/Melbourne}"
+      QBIT_URL: http://qbittorrent:8080
+      QBIT_CATEGORY: "TV SHOWS"
+    ports:
+      - "${HOST_BIND_IP:-127.0.0.1}:${EZTV_HOST_PORT:-5011}:5000"
+    volumes:
+      - eztv_data:/app/instance
+    depends_on:
+      - qbittorrent
+    networks: [media]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+volumes:
+  eztv_data:

@@ -1,0 +1,99 @@
+name: Validate media full stack
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "full-stack/**"
+      - ".github/workflows/validate-media-stack.yml"
+  pull_request:
+    paths:
+      - "full-stack/**"
+      - ".github/workflows/validate-media-stack.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate installer syntax
+        run: |
+          for file in full-stack/*.sh; do bash -n "$file"; done
+          sh -n full-stack/remote-security/caddy/start-dns.sh
+          bash -n full-stack/setup-network-shares.sh
+          bash -n full-stack/setup-swap.sh
+          python3 -m py_compile full-stack/configure-fastchannels-au.py
+          python3 full-stack/configure-fastchannels-au.py --help >/dev/null
+      - name: Validate Compose configuration
+        run: |
+          cp full-stack/.env.example full-stack/.env
+          docker compose --project-directory full-stack --env-file full-stack/.env -f full-stack/compose.yml config --quiet
+      - name: Verify expected services
+        run: |
+          python3 - <<'PY'
+          import json
+          import subprocess
+          cmd = [
+              "docker", "compose", "--project-directory", "full-stack",
+              "--env-file", "full-stack/.env", "-f", "full-stack/compose.yml",
+              "config", "--format", "json"
+          ]
+          config = json.loads(subprocess.check_output(cmd, text=True))
+          expected = {
+              "jellyfin", "jellyseerr", "radarr", "sonarr", "prowlarr",
+              "torrent_getter", "iqbit", "qbittorrent", "bazarr",
+              "uptime-kuma", "fastchannels",
+          }
+          assert set(config["services"]) == expected, set(config["services"]) ^ expected
+          assert config["services"]["torrent_getter"]["build"]["context"].endswith("/torrent_getter")
+          assert "http://qbittorrent:8080" == config["services"]["iqbit"]["environment"]["QBIT_HOST"]
+          assert config["services"]["torrent_getter"]["environment"]["QBIT_URL"] == "http://qbittorrent:8080"
+          assert config["services"]["jellyseerr"]["image"] == "ghcr.io/seerr-team/seerr:latest"
+          assert config["services"]["jellyseerr"]["init"] is True
+          assert any(m["target"] == "/local-incomplete" for m in config["services"]["qbittorrent"]["volumes"])
+          for name in ("jellyfin", "radarr", "sonarr", "qbittorrent", "bazarr"):
+              mounts = config["services"][name]["volumes"]
+              network = [m for m in mounts if m["target"] == "/network"]
+              assert len(network) == 1, name
+              assert network[0]["bind"]["propagation"] == "rslave", name
+              assert network[0]["source"] == "/mnt/media-shares", name
+          for name in ("jellyfin", "radarr", "sonarr", "qbittorrent", "bazarr"):
+              assert all("/data" not in m["target"] for m in config["services"][name]["volumes"]), name
+          assert any(m["target"] == "/downloads" for m in config["services"]["qbittorrent"]["volumes"])
+          print(f"Validated {len(expected)} services and offline-safe network mounts.")
+          PY
+      - name: Validate opt-in remote and EZTV overlays without private source
+        run: |
+          mkdir -p ../eztv-torrent-getter
+          touch ../eztv-torrent-getter/.env
+          cp full-stack/.env.remote.example full-stack/.env.remote
+          # Compose config does not build the private image or read the secret.
+          bash full-stack/compose.sh config --format json > /tmp/stack.json
+          python3 - <<'PY'
+          import json
+          s = json.load(open('/tmp/stack.json'))['services']
+          assert s['eztv_getter']['environment']['QBIT_CATEGORY'] == 'TV SHOWS'
+          assert s['eztv_getter']['environment']['QBIT_URL'] == 'http://qbittorrent:8080'
+          assert s['eztv_getter']['ports'][0]['published'] == '5011'
+          assert s['jellyfin']['networks']['jellyfin_edge']['ipv4_address'] == '172.30.97.3'
+          assert s['jellyfin-proxy']['networks']['jellyfin_edge']['ipv4_address'] == '172.30.97.2'
+          assert len(s['jellyfin-proxy']['ports']) == 1
+          assert s['jellyfin-proxy']['ports'][0]['target'] == 443
+          assert s['jellyfin-proxy']['ports'][0]['published'] == '443'
+          PY
+      - name: Build Torrent Getter and smoke-test a clean container
+        run: |
+          docker build -t torrent-getter-ci .
+          docker run --rm -d --name torrent-getter-ci -p 127.0.0.1:15010:5000 torrent-getter-ci
+          trap 'docker rm -f torrent-getter-ci || true' EXIT
+          for i in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:15010/rss/movies.xml >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          docker logs torrent-getter-ci
+          exit 1

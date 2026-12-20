@@ -1,0 +1,7 @@
+[Unit]
+Description=Reload Jellyfin Fail2Ban jail
+After=fail2ban.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/fail2ban-client reload jellyfin

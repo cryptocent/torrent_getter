@@ -1,0 +1,12 @@
+[jellyfin]
+enabled = true
+backend = auto
+filter = jellyfin
+logpath = /REPLACE_WITH_ACTUAL_JELLYFIN_CONFIG_PATH/log/log_*.log
+ignoreip = 127.0.0.1/8 ::1 192.168.1.0/24
+maxretry = 5
+findtime = 600
+bantime = 3600
+port = 80,443
+protocol = tcp
+action = iptables-multiport[name=jellyfin, port="80,443", protocol=tcp, chain=DOCKER-USER]

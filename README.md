@@ -145,3 +145,5 @@ SQLite data is stored at `instance/torrent_getter.sqlite` by default.
 The latest crawl can be opened from the **Latest run** link. Each run stores status, start/finish times, worker count, progress counters, the last index/detail page touched, errors, discovered detail-link statuses, poster filenames, synopsis text, and the links saved by that run.
 
 Only crawl sites and files you are allowed to access and redistribute.
+
+The consolidated full stack is on **main**. See the [full media stack deployment guide](full-stack/README.md) for Seerr, optional EZTV Getter, secure Jellyfin HTTPS, storage setup and read-only connectivity verification.

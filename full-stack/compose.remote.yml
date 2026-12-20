@@ -1,0 +1,48 @@
+# Opt-in public Jellyfin gateway. Combine with the existing deployment files.
+# Do not forward router ports until Jellyfin permissions and Fail2Ban are configured.
+services:
+  jellyfin:
+    networks:
+      media: {}
+      jellyfin_edge:
+        ipv4_address: "${JELLYFIN_EDGE_SERVER_IP:-172.30.97.3}"
+
+  jellyfin-proxy:
+    image: media-full-stack-caddy-dns:local
+    build:
+      context: ./remote-security/caddy
+    restart: unless-stopped
+    environment:
+      TZ: "${TZ:-Australia/Melbourne}"
+      JELLYFIN_PUBLIC_DOMAIN: "${JELLYFIN_PUBLIC_DOMAIN:?Set JELLYFIN_PUBLIC_DOMAIN in .env.remote}"
+    entrypoint: ["/bin/sh", "/etc/caddy/start-dns.sh"]
+    command: []
+    secrets:
+      - jellyfin_cloudflare_token
+    ports:
+      - "${JELLYFIN_PROXY_BIND_IP:?Set JELLYFIN_PROXY_BIND_IP to the server LAN IPv4}:443:443/tcp"
+    volumes:
+      - jellyfin_caddy_data:/data
+      - jellyfin_caddy_config:/config
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      jellyfin_edge:
+        ipv4_address: "${JELLYFIN_PROXY_IP:-172.30.97.2}"
+    depends_on:
+      - jellyfin
+
+networks:
+  jellyfin_edge:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: "${JELLYFIN_EDGE_SUBNET:-172.30.97.0/29}"
+
+volumes:
+  jellyfin_caddy_data:
+  jellyfin_caddy_config:
+
+secrets:
+  jellyfin_cloudflare_token:
+    file: "${JELLYFIN_DNS_TOKEN_FILE:?Set JELLYFIN_DNS_TOKEN_FILE to an absolute path outside the repository}"
