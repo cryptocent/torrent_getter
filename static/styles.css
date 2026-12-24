@@ -586,7 +586,7 @@ th {
 }
 
 .catalog-filters {
-    grid-template-columns: minmax(220px, 1fr) minmax(110px, 150px) minmax(120px, 160px) minmax(150px, 180px) auto auto;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
 }
 
 .browse-toolbar {

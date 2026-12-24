@@ -411,3 +411,42 @@ def test_existing_saved_synopsis_hides_redundant_heading_on_catalog_and_detail(t
         assert b"A roller derby team faces unexpected trouble." in response.data
         assert b"Skate to Hell Synopsis" not in response.data
         assert b"<h2>Synopsis</h2>" not in response.data
+
+
+def test_actor_filter_and_cast_links_survive_recrawl_and_pagination(tmp_path):
+    database_path = tmp_path / "test.sqlite"
+    app = create_app({"TESTING": True, "DATABASE": str(database_path)})
+    client = app.test_client()
+    source = "https://example.org/archive"
+    with connect(str(database_path)) as conn:
+        run = create_run(conn, ScrapeConfig(start_url=source))
+        for n in range(7):
+            detail_url = f"https://example.org/movie/{n}"
+            enqueue_detail_link(conn, run, source, DetailLink(detail_url, f"Film {n}", "2024"))
+            detail = next(d for d in get_detail_links_for_run(conn, run) if d["detail_url"] == detail_url)
+            cast = ("Renée O'Neil", "Alex Example") if n < 6 else ("Other Actor",)
+            mark_detail_link_completed(conn, detail["id"], cast=cast)
+            record_item(conn, run, ScrapedItem(source, detail_url, f"https://example.org/{n}.torrent",
+                        "torrent", f"Film {n}", "2024"))
+        # Existing cast survives a later scan with missing credits.
+        mark_detail_link_completed(conn, detail["id"])
+        second_run = create_run(conn, ScrapeConfig(start_url=source))
+        enqueue_detail_link(conn, second_run, source, DetailLink("https://example.org/movie/0", "Film 0", "2024"))
+        detail = get_detail_links_for_run(conn, second_run)[0]
+        mark_detail_link_completed(conn, detail["id"])
+        conn.commit()
+        item_id = conn.execute("SELECT id FROM items WHERE detail_url = ?", ("https://example.org/movie/0",)).fetchone()[0]
+
+    result = client.get("/items", query_string={"actor": "RENÉE", "year": "2024", "per_page": 5})
+    assert result.status_code == 200
+    assert "6 titles" in result.get_data(as_text=True)
+    assert "Film 6" not in result.get_data(as_text=True)
+    assert "actor=REN%C3%89E" in result.get_data(as_text=True)
+    second = client.get("/items", query_string={"actor": "RENÉE", "per_page": 5, "page": 2})
+    assert "Film 0" in second.get_data(as_text=True)
+    assert "6 titles" in client.get("/items", query_string={"q": "renée"}).get_data(as_text=True)
+    assert "0 titles" in client.get("/items", query_string={"actor": "%"}).get_data(as_text=True)
+    assert "0 titles" in client.get("/items", query_string={"actor": "Renée", "year": "1999"}).get_data(as_text=True)
+    detail = client.get(f"/items/{item_id}").get_data(as_text=True)
+    assert "Renée O&#39;Neil" in detail
+    assert "actor=Ren%C3%A9e" in detail

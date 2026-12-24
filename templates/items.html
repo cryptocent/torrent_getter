@@ -5,14 +5,18 @@
 {% block content %}
 <section class="page-heading compact">
     <h1>Browse saved links</h1>
-    <p>Search by name, year, synopsis, source page, detail page, or magnet/torrent URL.</p>
+    <p>Search by movie title, actor, year, synopsis or link.</p>
 </section>
 
 <form method="get" action="{{ url_for('items') }}" class="filter-bar catalog-filters">
     <input type="hidden" name="display" value="{{ display_mode }}">
     <label>
         <span>Search</span>
-        <input type="search" name="q" value="{{ query }}" placeholder="movie, title, synopsis...">
+        <input type="search" name="q" value="{{ query }}" placeholder="Title, actor, synopsis...">
+    </label>
+    <label>
+        <span>Actor</span>
+        <input type="search" name="actor" value="{{ actor }}" placeholder="Actor name">
     </label>
     <label>
         <span>Year</span>
@@ -40,7 +44,7 @@
         </select>
     </label>
     <button type="submit">Filter</button>
-    {% if query or link_type or year or sort != "last_seen_desc" %}
+    {% if query or actor or link_type or year or sort != "last_seen_desc" %}
         <a href="{{ url_for('items', display=display_mode) }}">Clear</a>
     {% endif %}
 </form>
@@ -48,8 +52,8 @@
 <div class="browse-toolbar">
     <div class="result-count">{{ total }} title{{ "" if total == 1 else "s" }}</div>
     <div class="display-switch" aria-label="Display options">
-        <a href="{{ url_for('items', q=query, year=year, type=link_type, sort=sort, display='list', page=page, per_page=per_page) }}" class="{% if display_mode == 'list' %}active{% endif %}">List</a>
-        <a href="{{ url_for('items', q=query, year=year, type=link_type, sort=sort, display='grid', page=page, per_page=per_page) }}" class="{% if display_mode == 'grid' %}active{% endif %}">Grid</a>
+        <a href="{{ url_for('items', q=query, actor=actor, year=year, type=link_type, sort=sort, display='list', page=page, per_page=per_page) }}" class="{% if display_mode == 'list' %}active{% endif %}">List</a>
+        <a href="{{ url_for('items', q=query, actor=actor, year=year, type=link_type, sort=sort, display='grid', page=page, per_page=per_page) }}" class="{% if display_mode == 'grid' %}active{% endif %}">Grid</a>
     </div>
 </div>
 
@@ -73,6 +77,13 @@
                     </div>
                     {% if item.synopsis or item.description %}
                         <p>{{ (item.synopsis | clean_synopsis(item.name)) or item.description }}</p>
+                    {% endif %}
+                    {% if item.cast %}
+                        <p class="cast-list"><strong>Cast:</strong>
+                        {% for name in item.cast %}
+                            <a href="{{ url_for('items', actor=name, display=display_mode) }}">{{ name }}</a>{% if not loop.last %}, {% endif %}
+                        {% endfor %}
+                        </p>
                     {% endif %}
                     <div class="download-row catalog-downloads">
                         {% for download in item.downloads %}
@@ -101,8 +112,8 @@
     {% if total_pages > 1 %}
     <nav class="pager numbered-pager" aria-label="Browse result pages">
         {% if previous_page %}
-            <a href="{{ url_for('items', q=query, year=year, type=link_type, sort=sort, display=display_mode, page=1, per_page=per_page) }}" aria-label="First page">First</a>
-            <a href="{{ url_for('items', q=query, year=year, type=link_type, sort=sort, display=display_mode, page=previous_page, per_page=per_page) }}" rel="prev">Previous</a>
+            <a href="{{ url_for('items', q=query, actor=actor, year=year, type=link_type, sort=sort, display=display_mode, page=1, per_page=per_page) }}" aria-label="First page">First</a>
+            <a href="{{ url_for('items', q=query, actor=actor, year=year, type=link_type, sort=sort, display=display_mode, page=previous_page, per_page=per_page) }}" rel="prev">Previous</a>
         {% endif %}
         {% for number in page_links %}
             {% if number is none %}
@@ -110,12 +121,12 @@
             {% elif number == page %}
                 <span class="page-current" aria-current="page">{{ number }}</span>
             {% else %}
-                <a href="{{ url_for('items', q=query, year=year, type=link_type, sort=sort, display=display_mode, page=number, per_page=per_page) }}" aria-label="Page {{ number }}">{{ number }}</a>
+                <a href="{{ url_for('items', q=query, actor=actor, year=year, type=link_type, sort=sort, display=display_mode, page=number, per_page=per_page) }}" aria-label="Page {{ number }}">{{ number }}</a>
             {% endif %}
         {% endfor %}
         {% if next_page %}
-            <a href="{{ url_for('items', q=query, year=year, type=link_type, sort=sort, display=display_mode, page=next_page, per_page=per_page) }}" rel="next">Next</a>
-            <a href="{{ url_for('items', q=query, year=year, type=link_type, sort=sort, display=display_mode, page=total_pages, per_page=per_page) }}" aria-label="Last page">Last</a>
+            <a href="{{ url_for('items', q=query, actor=actor, year=year, type=link_type, sort=sort, display=display_mode, page=next_page, per_page=per_page) }}" rel="next">Next</a>
+            <a href="{{ url_for('items', q=query, actor=actor, year=year, type=link_type, sort=sort, display=display_mode, page=total_pages, per_page=per_page) }}" aria-label="Last page">Last</a>
         {% endif %}
     </nav>
     <p class="page-summary">Page {{ page }} of {{ total_pages }} · {{ total }} titles</p>

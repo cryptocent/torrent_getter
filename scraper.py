@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import json
 
 import threading
 import time
@@ -72,6 +73,7 @@ class DetailLink:
 class DetailMetadata:
     synopsis: str = ""
     poster_url: str = ""
+    cast: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -100,6 +102,7 @@ class DetailResult:
     fetched: bool = False
     synopsis: str = ""
     poster_url: str = ""
+    cast: tuple[str, ...] = ()
 
 
 def crawl_site(
@@ -348,6 +351,54 @@ def clean_synopsis(synopsis: str | None, title: str = "") -> str:
     return text
 
 
+def extract_cast(soup: BeautifulSoup) -> tuple[str, ...]:
+    """Extract credited actor names, not character names or directors."""
+    names: dict[str, str] = {}
+
+    def add(name):
+        if isinstance(name, str):
+            name = " ".join(name.split())
+            if name and len(name) <= 200:
+                names.setdefault(name.casefold(), name)
+
+    def read_movie(node):
+        if isinstance(node, list):
+            for entry in node:
+                read_movie(entry)
+        elif isinstance(node, dict):
+            types = node.get("@type", [])
+            if isinstance(types, str):
+                types = [types]
+            if isinstance(types, list) and any(
+                isinstance(t, str) and t.rsplit("/", 1)[-1] == "Movie" for t in types
+            ):
+                actors = node.get("actor", [])
+                for actor in actors if isinstance(actors, list) else [actors]:
+                    add(actor.get("name") if isinstance(actor, dict) else actor)
+            read_movie(node.get("@graph"))
+
+    for script in soup.select('script[type="application/ld+json"]'):
+        try:
+            read_movie(json.loads(script.get_text()))
+        except (ValueError, RecursionError):
+            continue
+
+    for node in soup.select('[itemprop~="actor"]'):
+        name = node.select_one('[itemprop~="name"]')
+        if name is not None:
+            add(name.get("content") or name.get_text(" ", strip=True))
+        elif node.name == "meta":
+            add(node.get("content"))
+
+    for node in soup.select("#movie-cast .actor-name, #cast .actor-name, .actors .actor-name"):
+        if node.find_parent(id="movie-directors") or node.find_parent(class_="directors"):
+            continue
+        name = node.select_one('[itemprop~="name"], a') or node
+        add(name.get("content") or name.get_text(" ", strip=True))
+
+    return tuple(names.values())
+
+
 def extract_detail_metadata(html: str, detail_url: str, title: str = "") -> DetailMetadata:
     soup = BeautifulSoup(html, "html.parser")
     synopsis_node = soup.select_one(SYNOPSIS_SELECTOR)
@@ -363,6 +414,7 @@ def extract_detail_metadata(html: str, detail_url: str, title: str = "") -> Deta
     return DetailMetadata(
         synopsis=clean_synopsis(synopsis_node.get_text("\n", strip=True), title) if synopsis_node is not None else "",
         poster_url=urljoin(detail_url, raw_poster_url) if raw_poster_url else "",
+        cast=extract_cast(soup),
     )
 
 
@@ -465,6 +517,7 @@ def crawl_detail_page(
         fetched=True,
         synopsis=metadata.synopsis,
         poster_url=metadata.poster_url,
+        cast=metadata.cast,
     )
 
 

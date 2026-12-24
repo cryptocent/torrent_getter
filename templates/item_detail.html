@@ -17,6 +17,15 @@
         <p class="preserve">{{ item.synopsis | clean_synopsis(item.name) }}</p>
     {% endif %}
 
+    <h2>Cast</h2>
+    {% if cast %}
+        <p class="cast-list">{% for name in cast %}
+            <a href="{{ url_for('items', actor=name) }}">{{ name }}</a>{% if not loop.last %}, {% endif %}
+        {% endfor %}</p>
+    {% else %}
+        <p>Cast information has not been collected for this title.</p>
+    {% endif %}
+
     {% if item.description %}
         <h2>Details</h2>
         <p class="preserve">{{ item.description }}</p>
