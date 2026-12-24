@@ -1,4 +1,4 @@
-from db import connect, create_run, enqueue_detail_link, get_detail_links_for_run, get_item_downloads, get_items_for_run, get_run, init_db
+from db import get_movie_cast, connect, create_run, enqueue_detail_link, get_detail_links_for_run, get_item_downloads, get_items_for_run, get_run, init_db
 import jobs
 from scraper import DetailLink, DetailResult, FetchResult, ScrapeConfig, ScrapedItem
 
@@ -56,6 +56,7 @@ def test_run_crawl_job_uses_persistent_detail_queue_and_saves_metadata(monkeypat
             ),
             fetched=True,
             synopsis="Saved synopsis",
+            cast=("Alex Example",),
             poster_url="https://example.org/poster.jpg",
         )
 
@@ -70,6 +71,7 @@ def test_run_crawl_job_uses_persistent_detail_queue_and_saves_metadata(monkeypat
         detail_links = get_detail_links_for_run(conn, run_id)
         items = get_items_for_run(conn, run_id)
         downloads = get_item_downloads(conn, items[0]["id"])
+        assert get_movie_cast(conn, items[0]["detail_url"]) == ["Alex Example"]
 
     assert run["status"] == "completed"
     assert run["detail_pages_found"] == 1

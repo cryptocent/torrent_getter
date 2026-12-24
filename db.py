@@ -88,6 +88,14 @@ CREATE TABLE IF NOT EXISTS detail_links (
     UNIQUE(run_id, detail_url),
     FOREIGN KEY (run_id) REFERENCES crawl_runs(id)
 );
+CREATE TABLE IF NOT EXISTS movie_cast (
+    detail_url TEXT NOT NULL,
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    PRIMARY KEY (detail_url, name_key)
+);
+CREATE INDEX IF NOT EXISTS idx_movie_cast_name ON movie_cast(name_key);
 CREATE INDEX IF NOT EXISTS idx_items_name ON items(name);
 CREATE INDEX IF NOT EXISTS idx_items_type ON items(link_type);
 CREATE INDEX IF NOT EXISTS idx_items_last_seen ON items(last_seen_at);
@@ -474,6 +482,7 @@ def mark_detail_link_completed(
     synopsis: str = "",
     poster_url: str = "",
     poster_path: str = "",
+    cast: tuple[str, ...] = (),
 ) -> None:
     now = _utc_now()
     conn.execute(
@@ -490,6 +499,19 @@ def mark_detail_link_completed(
         """,
         (synopsis, poster_url, poster_path, now, now, detail_link_id),
     )
+    # Keep previously collected cast if this crawl did not expose any names.
+    if cast:
+        row = conn.execute(
+            "SELECT detail_url FROM detail_links WHERE id = ?", (detail_link_id,)
+        ).fetchone()
+        if row is not None:
+            detail_url = row["detail_url"]
+            conn.execute("DELETE FROM movie_cast WHERE detail_url = ?", (detail_url,))
+            conn.executemany(
+                "INSERT OR IGNORE INTO movie_cast (detail_url, name, name_key, position) VALUES (?, ?, ?, ?)",
+                [(detail_url, name, name.casefold(), index) for index, name in enumerate(cast)],
+            )
+
 
 
 def mark_detail_link_done(conn: sqlite3.Connection, detail_link_id: int, status: str, error: str = "") -> None:
@@ -648,6 +670,16 @@ def get_movie_rss_items(conn: sqlite3.Connection, limit: int = 500) -> list[dict
     return feed_items
 
 
+def get_movie_cast(conn: sqlite3.Connection, detail_url: str) -> list[str]:
+    return [row["name"] for row in conn.execute(
+        "SELECT name FROM movie_cast WHERE detail_url = ? ORDER BY position", (detail_url,)
+    )]
+
+
+def _actor_filter(value: str) -> str:
+    return " ".join(value.split()).casefold()
+
+
 def search_catalog_items(
     conn: sqlite3.Connection,
     query: str = "",
@@ -656,6 +688,7 @@ def search_catalog_items(
     sort: str = "last_seen_desc",
     limit: int = 25,
     offset: int = 0,
+    actor: str = "",
 ) -> tuple[list[dict], int]:
     where: list[str] = []
     params: list[str | int] = []
@@ -669,10 +702,14 @@ def search_catalog_items(
             "i.detail_url IN ("
             "SELECT dq.detail_url FROM detail_links AS dq "
             "WHERE dq.title LIKE ? OR dq.synopsis LIKE ?"
-            ")"
+            ") OR i.detail_url IN (SELECT detail_url FROM movie_cast WHERE instr(name_key, ?) > 0)"
             ")"
         )
-        params.extend([like, like, like, like, like, like, like, like])
+        params.extend([like, like, like, like, like, like, like, like, _actor_filter(query)])
+
+    if actor:
+        where.append("i.detail_url IN (SELECT detail_url FROM movie_cast WHERE instr(name_key, ?) > 0)")
+        params.append(_actor_filter(actor))
 
     if year:
         where.append(
@@ -778,6 +815,13 @@ def search_catalog_items(
             download.pop("detail_url", None)
             downloads_by_detail_url.setdefault(detail_url, []).append(download)
 
+    cast_by_url: dict[str, list[str]] = {}
+    for row in conn.execute(
+        f"SELECT detail_url, name FROM movie_cast WHERE detail_url IN ({placeholders}) ORDER BY detail_url, position",
+        detail_urls,
+    ):
+        cast_by_url.setdefault(row["detail_url"], []).append(row["name"])
+
     catalog_items: list[dict] = []
     for page_row in page_rows:
         detail_url = page_row["detail_url"]
@@ -794,6 +838,7 @@ def search_catalog_items(
                 "description": latest["description"],
                 "last_seen_at": latest["last_seen_at"],
                 "synopsis": latest_detail.get("synopsis", ""),
+                "cast": cast_by_url.get(detail_url, []),
                 "poster_url": latest_detail.get("poster_url", ""),
                 "poster_path": latest_detail.get("poster_path", ""),
                 "downloads": downloads_by_detail_url.get(detail_url, []),

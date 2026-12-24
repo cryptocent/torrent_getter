@@ -141,3 +141,22 @@ def test_clean_synopsis_removes_heading_for_saved_entries():
     assert clean_synopsis(
         "Synopsis\nA standalone description",
     ) == "A standalone description"
+
+
+def test_extract_cast_combines_structured_and_visible_names_without_director_or_character():
+    html = """
+    <script type="application/ld+json">broken json</script>
+    <script type="application/ld+json">
+    {"@graph":[{"@type":"Movie","actor":[{"@type":"Person","name":"Alex Example"}],
+      "director":{"name":"Director Only"}}]}
+    </script>
+    <div id="movie-cast" class="actors">
+      <div class="actor"><span class="actor-name"><a>Alex Example</a></span><span>as Pilot</span></div>
+      <div class="actor"><span class="actor-name"><a>Renée O'Neil</a></span><span>as Captain</span></div>
+      <div itemprop="actor"><span itemprop="name">Maria Example</span></div>
+    </div>
+    <div id="movie-directors" class="actors"><span class="actor-name">Director Only</span></div>
+    """
+    metadata = extract_detail_metadata(html, "https://example.org/detail/one")
+    assert metadata.cast == ("Alex Example", "Maria Example", "Renée O'Neil")
+    assert extract_detail_metadata("<p>No credits</p>", "https://example.org").cast == ()

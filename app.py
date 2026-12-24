@@ -20,6 +20,7 @@ from db import (
     get_latest_run,
     get_detail_links_for_run,
     get_movie_rss_items,
+    get_movie_cast,
     get_publication_years,
     get_recent_items,
     get_recent_runs,
@@ -354,6 +355,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     @app.get("/items")
     def items():
         query = request.args.get("q", "").strip()
+        actor = request.args.get("actor", "").strip()
         link_type = request.args.get("type", "").strip()
         year = request.args.get("year", "").strip()
         sort = request.args.get("sort", "last_seen_desc").strip() or "last_seen_desc"
@@ -370,6 +372,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             rows, total = search_catalog_items(
                 conn,
                 query=query,
+                actor=actor,
                 year=year,
                 link_type=link_type,
                 sort=sort,
@@ -381,7 +384,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         total_pages = max(1, (total + per_page - 1) // per_page)
         if page > total_pages:
             return redirect(url_for(
-                "items", q=query, type=link_type, year=year, sort=sort,
+                "items", q=query, actor=actor, type=link_type, year=year, sort=sort,
                 display=display_mode, per_page=per_page, page=total_pages,
             ))
         next_page = page + 1 if page < total_pages else None
@@ -391,6 +394,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             items=rows,
             total=total,
             query=query,
+            actor=actor,
             link_type=link_type,
             year=year,
             years=years,
@@ -410,9 +414,10 @@ def create_app(test_config: dict | None = None) -> Flask:
         with db_connect() as conn:
             item = get_item(conn, item_id)
             downloads = get_item_downloads(conn, item_id)
+            cast = get_movie_cast(conn, item["detail_url"]) if item is not None else []
         if item is None:
             abort(404)
-        return render_template("item_detail.html", item=item, downloads=downloads)
+        return render_template("item_detail.html", item=item, downloads=downloads, cast=cast)
 
     @app.get("/posters/<path:filename>")
     def poster(filename: str):

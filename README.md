@@ -80,6 +80,17 @@ If `QBIT_URL`, `QBIT_PASSWORD`, or a non-default `APP_SECRET_KEY` is absent,
 the send buttons remain hidden and the send endpoint is disabled. Existing
 browse and RSS functionality continue unchanged.
 
+### Cast search
+
+Movie cast names are collected from structured movie metadata and recognised cast
+sections when detail pages are scanned. Browse Data supports both general search
+and a dedicated **Actor** filter (case insensitive, partial names supported).
+Cast names on the list/grid and movie detail pages link to actor-filtered results.
+Existing databases gain the new cast table automatically. Start a new crawl of
+your authorised source to populate cast for older titles; no existing links,
+posters or run history need to be deleted. A source that omits cast information
+does not clear previously collected cast.
+
 ### Browse Data pagination
 
 The Browse Data catalog displays numbered pages at the bottom, with
