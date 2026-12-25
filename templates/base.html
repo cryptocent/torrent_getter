@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}Torrent Getter{% endblock %}</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v='20261031-async-send') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v='20261225-library') }}">
     {% if qbit_enabled %}
         <script src="{{ url_for('static', filename='qbit_send.js', v='20261031-async-send') }}" defer></script>
     {% endif %}
@@ -16,6 +16,7 @@
             <div class="nav-links">
                 <a href="{{ url_for('index') }}">Start crawl</a>
                 <a href="{{ url_for('items') }}">Browse data</a>
+                <a href="{{ url_for('library_settings') }}">Library integration</a>
                 <a href="{{ url_for('movie_rss') }}" target="_blank">Movie RSS</a>
                 <a href="{{ url_for('latest_run') }}">Latest run</a>
                 <form method="post" action="{{ url_for('stop_all_runs') }}" class="nav-stop-form">

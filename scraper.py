@@ -74,6 +74,8 @@ class DetailMetadata:
     synopsis: str = ""
     poster_url: str = ""
     cast: tuple[str, ...] = ()
+    imdb: str = ""
+    tmdb: str = ""
 
 
 @dataclass(frozen=True)
@@ -103,6 +105,8 @@ class DetailResult:
     synopsis: str = ""
     poster_url: str = ""
     cast: tuple[str, ...] = ()
+    imdb: str = ""
+    tmdb: str = ""
 
 
 def crawl_site(
@@ -399,6 +403,27 @@ def extract_cast(soup: BeautifulSoup) -> tuple[str, ...]:
     return tuple(names.values())
 
 
+def extract_provider_ids(soup: BeautifulSoup) -> tuple[str, str]:
+    # Only title links in the main movie information section; avoid cast and
+    # recommendations that could describe a different title.
+    ids = {"imdb": set(), "tmdb": set()}
+    for node in soup.select("#movie-info a[href], #movie-info [itemprop='sameAs'][href], head link[rel='canonical']"):
+        try:
+            url = urlsplit(node.get("href", ""))
+            host = (url.hostname or "").lower()
+        except ValueError:
+            continue
+        if host in {"imdb.com", "www.imdb.com", "m.imdb.com"}:
+            match = re.fullmatch(r"/title/(tt\d+)/?", url.path)
+            if match:
+                ids["imdb"].add(match[1])
+        if host in {"themoviedb.org", "www.themoviedb.org"}:
+            match = re.fullmatch(r"/movie/(\d+)(?:-[^/]+)?/?", url.path)
+            if match:
+                ids["tmdb"].add(match[1])
+    return tuple(next(iter(ids[key])) if len(ids[key]) == 1 else "" for key in ("imdb", "tmdb"))
+
+
 def extract_detail_metadata(html: str, detail_url: str, title: str = "") -> DetailMetadata:
     soup = BeautifulSoup(html, "html.parser")
     synopsis_node = soup.select_one(SYNOPSIS_SELECTOR)
@@ -411,10 +436,13 @@ def extract_detail_metadata(html: str, detail_url: str, title: str = "") -> Deta
             or poster_node.get("data-lazy-src")
             or ""
         ).strip()
+    imdb, tmdb = extract_provider_ids(soup)
     return DetailMetadata(
         synopsis=clean_synopsis(synopsis_node.get_text("\n", strip=True), title) if synopsis_node is not None else "",
         poster_url=urljoin(detail_url, raw_poster_url) if raw_poster_url else "",
         cast=extract_cast(soup),
+        imdb=imdb,
+        tmdb=tmdb,
     )
 
 
@@ -518,6 +546,8 @@ def crawl_detail_page(
         synopsis=metadata.synopsis,
         poster_url=metadata.poster_url,
         cast=metadata.cast,
+        imdb=metadata.imdb,
+        tmdb=metadata.tmdb,
     )
 
 

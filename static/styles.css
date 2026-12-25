@@ -851,3 +851,10 @@ th {
         max-height: calc(100vh - 20px);
     }
 }
+
+.library-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; font-size: .85rem; }
+.library-status small { color: var(--muted); }
+.library-badge { display: inline-block; border-radius: 6px; padding: 3px 8px; font-weight: 700; background: #edf2f7; color: #344054; }
+.library-available, .library-radarr_file { background: #dcfae6; color: #05603a; }
+.library-queued, .library-monitored { background: #fff0d5; color: #854a0e; }
+.library-warning { color: var(--warning); font-size: .9rem; }
