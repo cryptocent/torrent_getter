@@ -1,0 +1,13 @@
+<div class="library-status">
+    <span class="library-badge library-{{ match.status }}">
+        {{ {'available':'In library', 'radarr_file':'File in Radarr', 'queued':'Radarr queue',
+            'monitored':'Monitored, missing file', 'tracked':'In Radarr, not monitored',
+            'not_found':'Not found in library', 'unknown':'Library status unknown'}[match.status] }}
+    </span>
+    {% if match.quality %}<span>{{ match.quality }}</span>{% endif %}
+    {% if match.basis %}<small>Matched by {{ match.basis }}</small>{% endif %}
+    {% if match.jellyfin_id and jellyfin_movie_url(match.jellyfin_id) %}
+        <a href="{{ jellyfin_movie_url(match.jellyfin_id) }}" target="_blank" rel="noopener noreferrer">Open in Jellyfin</a>
+    {% endif %}
+    {% if match.status in ('available', 'radarr_file') %}<small>Already have a copy; check before downloading again.</small>{% endif %}
+</div>

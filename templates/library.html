@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Library integration | Torrent Getter{% endblock %}
+{% block content %}
+<section class="page-heading compact">
+    <h1>Library integration</h1>
+    <p>Read-only Jellyfin and Radarr catalogue checks. Refresh interval: {{ interval // 60 }} minutes.</p>
+</section>
+<section class="panel">
+    {% for source in ('jellyfin', 'radarr') %}
+        <h2>{{ source|capitalize }}</h2>
+        {% set state = states|selectattr('source','equalto',source)|first %}
+        {% if state %}
+            <p><strong>{{ 'Connected' if state.fresh else 'Pending or stale' }}</strong> · {{ state.count }} saved movies</p>
+            <p>Last successful sync: {{ state.last_success or 'Not yet' }}</p>
+            {% if state.error %}<p class="library-warning">{{ state.error }}</p>{% endif %}
+        {% else %}
+            <p>Not configured. Set {{ source|upper }}_URL and {{ source|upper }}_API_KEY in the private server environment.</p>
+        {% endif %}
+    {% endfor %}
+    {% if manual_enabled %}
+        <form method="post" action="{{ url_for('library_refresh') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}">
+            <button type="submit" {% if syncing %}disabled{% endif %}>{{ 'Syncing...' if syncing else 'Test connections / refresh now' }}</button>
+        </form>
+    {% elif sources %}
+        <p>Set a private APP_SECRET_KEY to enable manual refresh. Automatic sync is active.</p>
+    {% endif %}
+</section>
+{% endblock %}

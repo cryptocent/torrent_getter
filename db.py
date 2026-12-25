@@ -88,6 +88,31 @@ CREATE TABLE IF NOT EXISTS detail_links (
     UNIQUE(run_id, detail_url),
     FOREIGN KEY (run_id) REFERENCES crawl_runs(id)
 );
+CREATE TABLE IF NOT EXISTS catalog_identity (
+    detail_url TEXT PRIMARY KEY,
+    imdb TEXT NOT NULL DEFAULT '',
+    tmdb TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS library_movies (
+    source TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    title_key TEXT NOT NULL,
+    original_key TEXT NOT NULL,
+    year TEXT NOT NULL,
+    imdb TEXT NOT NULL,
+    tmdb TEXT NOT NULL,
+    status TEXT NOT NULL,
+    quality TEXT NOT NULL,
+    PRIMARY KEY (source, source_id)
+);
+CREATE TABLE IF NOT EXISTS library_sync_state (
+    source TEXT PRIMARY KEY,
+    last_success TEXT NOT NULL DEFAULT '',
+    last_attempt TEXT NOT NULL DEFAULT '',
+    count INTEGER NOT NULL DEFAULT 0,
+    error TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS movie_cast (
     detail_url TEXT NOT NULL,
     name TEXT NOT NULL,
@@ -483,6 +508,8 @@ def mark_detail_link_completed(
     poster_url: str = "",
     poster_path: str = "",
     cast: tuple[str, ...] = (),
+    imdb: str = "",
+    tmdb: str = "",
 ) -> None:
     now = _utc_now()
     conn.execute(
@@ -499,6 +526,14 @@ def mark_detail_link_completed(
         """,
         (synopsis, poster_url, poster_path, now, now, detail_link_id),
     )
+    if imdb or tmdb:
+        conn.execute("""
+            INSERT INTO catalog_identity (detail_url, imdb, tmdb)
+            SELECT detail_url, ?, ? FROM detail_links WHERE id = ?
+            ON CONFLICT(detail_url) DO UPDATE SET
+              imdb = COALESCE(NULLIF(excluded.imdb, ''), catalog_identity.imdb),
+              tmdb = COALESCE(NULLIF(excluded.tmdb, ''), catalog_identity.tmdb)
+            """, (imdb, tmdb, detail_link_id))
     # Keep previously collected cast if this crawl did not expose any names.
     if cast:
         row = conn.execute(
@@ -670,6 +705,43 @@ def get_movie_rss_items(conn: sqlite3.Connection, limit: int = 500) -> list[dict
     return feed_items
 
 
+def save_library_snapshot(conn, source, rows):
+    now = _utc_now()
+    conn.execute("DELETE FROM library_movies WHERE source = ?", (source,))
+    conn.executemany("""
+        INSERT INTO library_movies
+        (source, source_id, title, title_key, original_key, year, imdb, tmdb, status, quality)
+        VALUES (:source, :source_id, :title, :title_key, :original_key, :year, :imdb, :tmdb, :status, :quality)
+        """, rows)
+    conn.execute("""
+        INSERT INTO library_sync_state (source, last_success, last_attempt, count, error)
+        VALUES (?, ?, ?, ?, '')
+        ON CONFLICT(source) DO UPDATE SET last_success=excluded.last_success,
+        last_attempt=excluded.last_attempt, count=excluded.count, error=''
+        """, (source, now, now, len(rows)))
+
+
+def save_library_error(conn, source, error):
+    conn.execute("""
+        INSERT INTO library_sync_state (source, last_attempt, error) VALUES (?, ?, ?)
+        ON CONFLICT(source) DO UPDATE SET last_attempt=excluded.last_attempt, error=excluded.error
+        """, (source, _utc_now(), error))
+
+
+def get_library_snapshot(conn, sources):
+    states, rows = [], []
+    for source in sources:
+        row = conn.execute("SELECT * FROM library_sync_state WHERE source=?", (source,)).fetchone()
+        states.append(dict(row) if row else dict(source=source, last_success="", last_attempt="", count=0, error=""))
+        rows.extend(conn.execute("SELECT * FROM library_movies WHERE source=?", (source,)).fetchall())
+    return states, rows
+
+
+def get_catalog_identity(conn, detail_url):
+    row = conn.execute("SELECT imdb, tmdb FROM catalog_identity WHERE detail_url=?", (detail_url,)).fetchone()
+    return dict(row) if row else {"imdb":"", "tmdb":""}
+
+
 def get_movie_cast(conn: sqlite3.Connection, detail_url: str) -> list[str]:
     return [row["name"] for row in conn.execute(
         "SELECT name FROM movie_cast WHERE detail_url = ? ORDER BY position", (detail_url,)
@@ -689,6 +761,8 @@ def search_catalog_items(
     limit: int = 25,
     offset: int = 0,
     actor: str = "",
+    library_index=None,
+    library_filter: str = "",
 ) -> tuple[list[dict], int]:
     where: list[str] = []
     params: list[str | int] = []
@@ -727,6 +801,17 @@ def search_catalog_items(
         where.append("i.link_type = ?")
         params.append(link_type)
 
+    library_join = ""
+    if library_index is not None and library_filter in {"available", "hide_owned", "queued", "not_found", "unknown", "radarr_file", "monitored", "tracked"}:
+        conn.create_function("movie_library_status", 4, lambda title, year, imdb, tmdb:
+                             library_index.match(title, year, imdb, tmdb).status)
+        library_join = "LEFT JOIN catalog_identity ci ON ci.detail_url = i.detail_url"
+        status_expr = "movie_library_status(i.name, i.publication_year, ci.imdb, ci.tmdb)"
+        if library_filter == "hide_owned":
+            where.append(status_expr + " NOT IN ('available', 'radarr_file')")
+        else:
+            where.append(status_expr + " = ?")
+            params.append(library_filter)
     where_sql = f"WHERE {' AND '.join(where)}" if where else ""
     total = int(
         conn.execute(
@@ -735,6 +820,7 @@ def search_catalog_items(
             FROM (
                 SELECT i.detail_url
                 FROM items AS i
+                {library_join}
                 {where_sql}
                 GROUP BY i.detail_url
             ) AS grouped_items
@@ -761,6 +847,7 @@ def search_catalog_items(
                MAX(CAST(NULLIF(i.publication_year, '') AS INTEGER)) AS sort_year,
                MAX(NULLIF(i.publication_year, '')) AS sort_year_text
         FROM items AS i
+        {library_join}
         {where_sql}
         GROUP BY i.detail_url
         ORDER BY {order_by}
@@ -822,11 +909,17 @@ def search_catalog_items(
     ):
         cast_by_url.setdefault(row["detail_url"], []).append(row["name"])
 
+    identities = {row["detail_url"]: dict(row) for row in conn.execute(
+        f"SELECT * FROM catalog_identity WHERE detail_url IN ({placeholders})", detail_urls
+    )}
     catalog_items: list[dict] = []
     for page_row in page_rows:
         detail_url = page_row["detail_url"]
         latest = latest_items[detail_url]
         latest_detail = latest_details.get(detail_url, {})
+        identity = identities.get(detail_url, {})
+        match = library_index.match(latest["name"], latest["publication_year"],
+                                    identity.get("imdb"), identity.get("tmdb")) if library_index else None
         catalog_items.append(
             {
                 "item_id": latest["id"],
@@ -839,6 +932,7 @@ def search_catalog_items(
                 "last_seen_at": latest["last_seen_at"],
                 "synopsis": latest_detail.get("synopsis", ""),
                 "cast": cast_by_url.get(detail_url, []),
+                "library": match,
                 "poster_url": latest_detail.get("poster_url", ""),
                 "poster_path": latest_detail.get("poster_path", ""),
                 "downloads": downloads_by_detail_url.get(detail_url, []),

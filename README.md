@@ -158,3 +158,35 @@ The latest crawl can be opened from the **Latest run** link. Each run stores sta
 Only crawl sites and files you are allowed to access and redistribute.
 
 The consolidated full stack is on **main**. See the [full media stack deployment guide](full-stack/README.md) for Seerr, optional EZTV Getter, secure Jellyfin HTTPS, storage setup and read-only connectivity verification.
+
+## Movie library integration
+
+Set these optional variables in the private environment (for the full stack,
+use `full-stack/.env`):
+
+```dotenv
+JELLYFIN_URL=http://jellyfin:8096
+JELLYFIN_API_KEY=
+JELLYFIN_PUBLIC_URL=http://your-lan-server:8096
+RADARR_URL=http://radarr:7878
+RADARR_API_KEY=
+LIBRARY_SYNC_INTERVAL=900
+```
+
+Create a Jellyfin API key in its admin dashboard and copy the Radarr API key
+from Settings > General. Keys have broad server permissions and must never
+be committed; Torrent Getter only performs GET requests. Keep it LAN-only.
+Standalone deployments must use server addresses reachable from the app.
+Rebuild the Torrent Getter container. The Library integration page displays
+connection state, movie counts and last successful refresh; the optional manual
+refresh requires a non-default APP_SECRET_KEY. The background worker refreshes
+each configured service every 15 minutes by default.
+
+Browse Data displays library status and a hide-owned filter across every page.
+Jellyfin confirms available movies, Radarr reports file/queue/monitored status.
+A provider-ID match (collected on new scans when available) is preferred;
+otherwise title and year are matched. Old titles work without a recrawl if
+title and year match. Ambiguous or missing metadata and incomplete or stale
+syncs never assert a missing movie. Existing cached positive matches may be
+outdated; check the warning and sync status. No existing media, downloads,
+or library records on the source servers are changed.

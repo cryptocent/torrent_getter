@@ -277,6 +277,8 @@ def _process_detail_links(conn, run_id: int, config: ScrapeConfig, stats: CrawlS
                         detail["id"],
                         synopsis=result.synopsis,
                         cast=result.cast,
+                        imdb=result.imdb,
+                        tmdb=result.tmdb,
                         poster_url=result.poster_url,
                         poster_path=poster_path,
                     )

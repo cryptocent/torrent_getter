@@ -5,7 +5,7 @@ import secrets
 from datetime import datetime, timezone
 from email.utils import format_datetime
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse, urlsplit
+from urllib.parse import parse_qs, urlparse, urlsplit, quote
 from xml.etree import ElementTree
 
 from flask import Flask, Response, abort, flash, jsonify, redirect, render_template, request, send_from_directory, session, url_for
@@ -21,6 +21,7 @@ from db import (
     get_detail_links_for_run,
     get_movie_rss_items,
     get_movie_cast,
+    get_catalog_identity,
     get_publication_years,
     get_recent_items,
     get_recent_runs,
@@ -34,6 +35,7 @@ from db import (
     search_catalog_items,
 )
 from jobs import CrawlJobManager
+from library_sync import LibrarySync
 from qbit_client import QBitSubmissionError, submit_to_qbittorrent
 from scraper import ScrapeConfig, clean_synopsis, validate_http_url
 
@@ -83,6 +85,12 @@ def create_app(test_config: dict | None = None) -> Flask:
         QBIT_PASSWORD=_env_value(("QBIT_PASSWORD",), ""),
         QBIT_MOVIES_CATEGORY=_env_value(("QBIT_MOVIES_CATEGORY",), "MOVIES"),
         QBIT_TORRENT_ALLOWED_HOSTS=_env_value(("QBIT_TORRENT_ALLOWED_HOSTS",), ""),
+        JELLYFIN_URL=_env_value(("JELLYFIN_URL",), ""),
+        JELLYFIN_API_KEY=_env_value(("JELLYFIN_API_KEY",), ""),
+        JELLYFIN_PUBLIC_URL=_env_value(("JELLYFIN_PUBLIC_URL",), ""),
+        RADARR_URL=_env_value(("RADARR_URL",), ""),
+        RADARR_API_KEY=_env_value(("RADARR_API_KEY",), ""),
+        LIBRARY_SYNC_INTERVAL=_int_from_env(("LIBRARY_SYNC_INTERVAL",), 900),
         DATABASE=str(Path(app.instance_path) / "torrent_getter.sqlite"),
         RSS_FEED_LIMIT=_int_from_env(("RSS_FEED_LIMIT",), 500),
     )
@@ -93,6 +101,49 @@ def create_app(test_config: dict | None = None) -> Flask:
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
     init_db(app.config["DATABASE"])
     app.extensions["crawl_jobs"] = CrawlJobManager(app.config["DATABASE"])
+
+    sources = {}
+    for source in ("jellyfin", "radarr"):
+        url, key = app.config[source.upper() + "_URL"], app.config[source.upper() + "_API_KEY"]
+        if url and key:
+            sources[source] = (url, key)
+    library = LibrarySync(app.config["DATABASE"], sources, app.config["LIBRARY_SYNC_INTERVAL"])
+    app.extensions["library_sync"] = library
+    if not app.config["TESTING"]:
+        library.start()
+
+    @app.template_global()
+    def jellyfin_movie_url(item_id):
+        base = app.config["JELLYFIN_PUBLIC_URL"]
+        try:
+            parsed = urlsplit(base)
+            if parsed.scheme in {"http", "https"} and parsed.hostname and not parsed.username and not parsed.password and not parsed.query and not parsed.fragment:
+                return base.rstrip("/") + "/web/index.html#!/details?id=" + quote(item_id, safe="")
+        except ValueError:
+            pass
+        return ""
+
+    @app.get("/library")
+    def library_settings():
+        with db_connect() as conn:
+            _, states = library.index(conn)
+        manual_enabled = bool(sources and app.config["SECRET_KEY"] not in {"", "dev"})
+        if manual_enabled and "library_csrf" not in session:
+            session["library_csrf"] = secrets.token_urlsafe(32)
+        return render_template("library.html", states=states, sources=sources.keys(),
+                               interval=library.interval, manual_enabled=manual_enabled,
+                               csrf=session.get("library_csrf", ""), syncing=library.lock.locked())
+
+    @app.post("/library/refresh")
+    def library_refresh():
+        if not sources or app.config["SECRET_KEY"] in {"", "dev"}:
+            abort(503)
+        provided, expected = request.form.get("csrf_token", ""), session.get("library_csrf", "")
+        if not provided or not expected or not secrets.compare_digest(provided, expected):
+            abort(403)
+        library.request_refresh()
+        flash("Library refresh requested. Reload this page to check progress.", "success")
+        return redirect(url_for("library_settings"))
 
     def db_connect():
         return connect(app.config["DATABASE"])
@@ -356,6 +407,9 @@ def create_app(test_config: dict | None = None) -> Flask:
     def items():
         query = request.args.get("q", "").strip()
         actor = request.args.get("actor", "").strip()
+        library_filter = request.args.get("library", "").strip()
+        if not sources or library_filter not in {"available", "hide_owned", "queued", "not_found", "unknown", "radarr_file", "monitored", "tracked"}:
+            library_filter = ""
         link_type = request.args.get("type", "").strip()
         year = request.args.get("year", "").strip()
         sort = request.args.get("sort", "last_seen_desc").strip() or "last_seen_desc"
@@ -369,10 +423,13 @@ def create_app(test_config: dict | None = None) -> Flask:
         offset = (page - 1) * per_page
 
         with db_connect() as conn:
+            library_index, states = library.index(conn)
             rows, total = search_catalog_items(
                 conn,
                 query=query,
                 actor=actor,
+                library_index=library_index if sources else None,
+                library_filter=library_filter,
                 year=year,
                 link_type=link_type,
                 sort=sort,
@@ -384,7 +441,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         total_pages = max(1, (total + per_page - 1) // per_page)
         if page > total_pages:
             return redirect(url_for(
-                "items", q=query, actor=actor, type=link_type, year=year, sort=sort,
+                "items", q=query, actor=actor, library=library_filter, type=link_type, year=year, sort=sort,
                 display=display_mode, per_page=per_page, page=total_pages,
             ))
         next_page = page + 1 if page < total_pages else None
@@ -395,6 +452,9 @@ def create_app(test_config: dict | None = None) -> Flask:
             total=total,
             query=query,
             actor=actor,
+            library_filter=library_filter,
+            library_enabled=bool(sources),
+            library_states=states,
             link_type=link_type,
             year=year,
             years=years,
@@ -415,9 +475,13 @@ def create_app(test_config: dict | None = None) -> Flask:
             item = get_item(conn, item_id)
             downloads = get_item_downloads(conn, item_id)
             cast = get_movie_cast(conn, item["detail_url"]) if item is not None else []
+            library_index, states = library.index(conn)
+            match = (library_index.match(item["name"], item["publication_year"],
+                       **get_catalog_identity(conn, item["detail_url"])) if item is not None and sources else None)
         if item is None:
             abort(404)
-        return render_template("item_detail.html", item=item, downloads=downloads, cast=cast)
+        return render_template("item_detail.html", item=item, downloads=downloads, cast=cast,
+                               match=match, library_states=states)
 
     @app.get("/posters/<path:filename>")
     def poster(filename: str):
